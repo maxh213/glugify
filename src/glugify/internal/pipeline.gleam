@@ -1,7 +1,309 @@
+import gleam/int
 import gleam/list
+import gleam/option
+import gleam/result
 import gleam/string
 import glugify/config.{type Config}
 import glugify/errors.{type SlugifyError}
+import glugify/unicode
+
+pub fn run(text: String, config: Config) -> Result(String, SlugifyError) {
+  use validated <- result.try(validate_input(text))
+  use normalized <- result.try(normalize(validated, config))
+  use transliterated <- result.try(transliterate(normalized, config))
+  use separated <- result.try(separate(transliterated, config))
+  use finished <- result.try(finish(separated, config))
+  Ok(apply_preserve_options(finished, text, config))
+}
+
+fn normalize(text: String, config: Config) -> Result(String, SlugifyError) {
+  use decoded <- result.try(decode_entities(text, config))
+  use spaced <- result.try(normalize_whitespace(decoded))
+  use decamelized <- result.try(split_camel_case(spaced, config))
+  apply_custom_replacements(decamelized, config.custom_replacements)
+}
+
+fn decode_entities(
+  text: String,
+  config: Config,
+) -> Result(String, SlugifyError) {
+  case config.decode_html_entities {
+    True -> Ok(decode_html(text))
+    False -> Ok(text)
+  }
+}
+
+fn split_camel_case(
+  text: String,
+  config: Config,
+) -> Result(String, SlugifyError) {
+  case config.decamelize {
+    True -> decamelize(text)
+    False -> Ok(text)
+  }
+}
+
+fn transliterate(text: String, config: Config) -> Result(String, SlugifyError) {
+  use converted <- result.try(to_permitted_charset(text, config))
+  use spaced <- result.try(normalize_whitespace(converted))
+  Ok(apply_lowercase(spaced, config))
+}
+
+fn to_permitted_charset(
+  text: String,
+  config: Config,
+) -> Result(String, SlugifyError) {
+  case config.transliterate {
+    True -> unicode.transliterate_text_with(text, config.locale, config.ignore)
+    False ->
+      unicode.validate_ascii_or_unicode(
+        text,
+        config.allow_unicode,
+        config.ignore,
+      )
+  }
+}
+
+fn apply_lowercase(text: String, config: Config) -> String {
+  case config.lowercase {
+    True -> string.lowercase(text)
+    False -> text
+  }
+}
+
+fn separate(text: String, config: Config) -> Result(String, SlugifyError) {
+  use pre_filtered <- result.try(filter_stop_words_while_spaces_remain(
+    text,
+    config,
+  ))
+  use separated <- result.try(apply_separators(pre_filtered, config))
+  collapse_separators(separated, config)
+}
+
+fn filter_stop_words_while_spaces_remain(
+  text: String,
+  config: Config,
+) -> Result(String, SlugifyError) {
+  case config.separator {
+    "" -> filter_stop_words(text, config.stop_words, " ")
+    _ -> Ok(text)
+  }
+}
+
+fn finish(text: String, config: Config) -> Result(String, SlugifyError) {
+  use filtered <- result.try(filter_stop_words_on_separator(text, config))
+  use trimmed <- result.try(trim_separators(filtered, config))
+  truncate(trimmed, config)
+}
+
+fn filter_stop_words_on_separator(
+  text: String,
+  config: Config,
+) -> Result(String, SlugifyError) {
+  case config.separator {
+    "" -> Ok(text)
+    _ -> filter_stop_words(text, config.stop_words, config.separator)
+  }
+}
+
+fn truncate(text: String, config: Config) -> Result(String, SlugifyError) {
+  case config.max_length {
+    option.Some(length) ->
+      truncate_slug(text, length, config.word_boundary, config.separator)
+    option.None -> Ok(text)
+  }
+}
+
+fn apply_preserve_options(
+  slug: String,
+  input: String,
+  config: Config,
+) -> String {
+  slug
+  |> keep_leading_underscore(input, config)
+  |> keep_trailing_separator(input, config)
+}
+
+fn keep_leading_underscore(
+  slug: String,
+  input: String,
+  config: Config,
+) -> String {
+  case underscore_was_dropped(slug, input, config) {
+    True -> "_" <> slug
+    False -> slug
+  }
+}
+
+fn underscore_was_dropped(slug: String, input: String, config: Config) -> Bool {
+  config.preserve_leading_underscore
+  && string.starts_with(input, "_")
+  && !string.starts_with(slug, "_")
+}
+
+fn keep_trailing_separator(
+  slug: String,
+  input: String,
+  config: Config,
+) -> String {
+  case trailing_dash_was_dropped(slug, input, config) {
+    True -> slug <> config.separator
+    False -> slug
+  }
+}
+
+fn trailing_dash_was_dropped(
+  slug: String,
+  input: String,
+  config: Config,
+) -> Bool {
+  config.preserve_trailing_dash
+  && string.ends_with(input, "-")
+  && config.separator != ""
+  && !string.ends_with(slug, config.separator)
+}
+
+fn validate_input(text: String) -> Result(String, SlugifyError) {
+  case string.trim(text) {
+    "" -> Error(errors.EmptyInput)
+    trimmed -> Ok(trimmed)
+  }
+}
+
+const longest_entity_name = 10
+
+const named_entities: List(#(String, String)) = [
+  #("amp", "&"),
+  #("lt", "<"),
+  #("gt", ">"),
+  #("quot", "\""),
+  #("apos", "'"),
+  #("nbsp", "\u{00A0}"),
+  #("ndash", "–"),
+  #("mdash", "—"),
+  #("hellip", "…"),
+  #("lsquo", "‘"),
+  #("rsquo", "’"),
+  #("ldquo", "“"),
+  #("rdquo", "”"),
+  #("copy", "©"),
+  #("reg", "®"),
+  #("trade", "™"),
+  #("deg", "°"),
+  #("euro", "€"),
+  #("pound", "£"),
+  #("yen", "¥"),
+  #("cent", "¢"),
+]
+
+fn decode_html(text: String) -> String {
+  text
+  |> string.to_graphemes
+  |> decode_graphemes([])
+  |> string.join("")
+}
+
+fn decode_graphemes(
+  graphemes: List(String),
+  acc: List(String),
+) -> List(String) {
+  case graphemes {
+    [] -> list.reverse(acc)
+    ["&", ..rest] -> {
+      let #(remaining, next) = decode_after_ampersand(rest, acc)
+      decode_graphemes(remaining, next)
+    }
+    [grapheme, ..rest] -> decode_graphemes(rest, [grapheme, ..acc])
+  }
+}
+
+fn decode_after_ampersand(
+  rest: List(String),
+  acc: List(String),
+) -> #(List(String), List(String)) {
+  case take_entity(rest, [], 0) {
+    Ok(#(name, remaining)) -> replace_entity(name, remaining, rest, acc)
+    Error(Nil) -> #(rest, ["&", ..acc])
+  }
+}
+
+fn replace_entity(
+  name: String,
+  remaining: List(String),
+  rest: List(String),
+  acc: List(String),
+) -> #(List(String), List(String)) {
+  case decode_entity(name) {
+    Ok(replacement) -> #(remaining, [replacement, ..acc])
+    Error(Nil) -> #(rest, ["&", ..acc])
+  }
+}
+
+fn take_entity(
+  graphemes: List(String),
+  acc: List(String),
+  length: Int,
+) -> Result(#(String, List(String)), Nil) {
+  case graphemes {
+    [";", ..rest] -> finish_entity(acc, rest)
+    [grapheme, ..rest] -> extend_entity(grapheme, rest, acc, length)
+    [] -> Error(Nil)
+  }
+}
+
+fn finish_entity(
+  acc: List(String),
+  rest: List(String),
+) -> Result(#(String, List(String)), Nil) {
+  case acc {
+    [] -> Error(Nil)
+    _ -> Ok(#(string.join(list.reverse(acc), ""), rest))
+  }
+}
+
+fn extend_entity(
+  grapheme: String,
+  rest: List(String),
+  acc: List(String),
+  length: Int,
+) -> Result(#(String, List(String)), Nil) {
+  case length > longest_entity_name {
+    True -> Error(Nil)
+    False -> take_entity(rest, [grapheme, ..acc], length + 1)
+  }
+}
+
+fn decode_entity(name: String) -> Result(String, Nil) {
+  case list.key_find(named_entities, name) {
+    Ok(replacement) -> Ok(replacement)
+    Error(Nil) -> decode_numeric_entity(name)
+  }
+}
+
+fn decode_numeric_entity(name: String) -> Result(String, Nil) {
+  case name {
+    "#x" <> hex | "#X" <> hex -> decode_hexadecimal(hex)
+    "#" <> decimal -> decode_decimal(decimal)
+    _ -> Error(Nil)
+  }
+}
+
+fn decode_hexadecimal(hex: String) -> Result(String, Nil) {
+  int.base_parse(hex, 16)
+  |> result.try(codepoint_to_string)
+}
+
+fn decode_decimal(decimal: String) -> Result(String, Nil) {
+  int.parse(decimal)
+  |> result.try(codepoint_to_string)
+}
+
+fn codepoint_to_string(code: Int) -> Result(String, Nil) {
+  case string.utf_codepoint(code) {
+    Ok(codepoint) -> Ok(string.from_utf_codepoints([codepoint]))
+    Error(Nil) -> Error(Nil)
+  }
+}
 
 const digits = #(48, 57)
 
@@ -17,7 +319,7 @@ const lower_or_digit_ranges: List(#(Int, Int)) = [lowercase_letters, digits]
 
 const highest_ascii_codepoint = 127
 
-pub fn normalize_whitespace(text: String) -> Result(String, SlugifyError) {
+fn normalize_whitespace(text: String) -> Result(String, SlugifyError) {
   text
   |> string.to_graphemes
   |> list.fold([], collapse_whitespace)
@@ -41,7 +343,7 @@ fn is_whitespace(char: String) -> Bool {
   }
 }
 
-pub fn apply_separators(
+fn apply_separators(
   text: String,
   config: Config,
 ) -> Result(String, SlugifyError) {
@@ -162,7 +464,7 @@ fn is_above_ascii(codepoint: UtfCodepoint) -> Bool {
   string.utf_codepoint_to_int(codepoint) > highest_ascii_codepoint
 }
 
-pub fn collapse_separators(
+fn collapse_separators(
   text: String,
   config: Config,
 ) -> Result(String, SlugifyError) {
@@ -223,7 +525,7 @@ fn drop_separator_prefix(
   list.drop(graphemes, string.length(separator))
 }
 
-pub fn trim_separators(
+fn trim_separators(
   text: String,
   config: Config,
 ) -> Result(String, SlugifyError) {
@@ -262,7 +564,7 @@ fn drop_leading_separator(text: String, separator: String) -> String {
   }
 }
 
-pub fn truncate_slug(
+fn truncate_slug(
   text: String,
   max_length: Int,
   word_boundary: Bool,
@@ -337,7 +639,7 @@ fn find_last_separator_by_string(
   }
 }
 
-pub fn decamelize(text: String) -> Result(String, SlugifyError) {
+fn decamelize(text: String) -> Result(String, SlugifyError) {
   text
   |> string.to_graphemes
   |> decamelize_graphemes([])
@@ -394,7 +696,7 @@ fn is_lower_or_digit(char: String) -> Bool {
   code_in_ranges(char, lower_or_digit_ranges)
 }
 
-pub fn apply_custom_replacements(
+fn apply_custom_replacements(
   text: String,
   replacements: List(#(String, String)),
 ) -> Result(String, SlugifyError) {
@@ -404,7 +706,7 @@ pub fn apply_custom_replacements(
   |> Ok
 }
 
-pub fn filter_stop_words(
+fn filter_stop_words(
   text: String,
   stop_words: List(String),
   separator: String,
