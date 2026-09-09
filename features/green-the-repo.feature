@@ -182,6 +182,86 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Given a config with trim False
     When I call glugify.slugify_with("hello!", config)
     Then the result is Ok("hello-")
+    When I call glugify.slugify_with("!hello!", config)
+    Then the result is Ok("hello-")
+
+  Scenario: preserve options only act on the exact edge characters
+    Given a config with preserve_leading_underscore True
+    When I call glugify.slugify_with("__x", config)
+    Then the result is Ok("_x")
+    When I call glugify.slugify_with("x_y", config)
+    Then the result is Ok("x-y")
+    Given a config with preserve_trailing_dash True
+    When I call glugify.slugify_with("draft--", config)
+    Then the result is Ok("draft-")
+    When I call glugify.slugify_with("draft", config)
+    Then the result is Ok("draft")
+
+  Scenario: word-boundary truncation never ends on a separator
+    Given a config with max_length 6 and word_boundary True
+    When I call glugify.slugify_with("hello world foo", config)
+    Then the result is Ok("hello")
+    Given a config with max_length 5 and word_boundary True
+    When I call glugify.slugify_with("helloworld foo", config)
+    Then the result is Ok("hello")
+    Given a config with max_length 6
+    When I call glugify.slugify_with("hello world", config)
+    Then the result is Ok("hello")
+
+  Scenario: invalid or unknown entities are kept as text
+    Given a config with decode_html_entities True
+    When I call glugify.slugify_with("a &#xD800; b", config)
+    Then the result is Ok("a-and-xd800-b")
+    When I call glugify.slugify_with("a &#1114112; b", config)
+    Then the result is Ok("a-and-1114112-b")
+    When I call glugify.slugify_with("a &bogus; b", config)
+    Then the result is Ok("a-and-bogus-b")
+    When I call glugify.slugify_with("a &amp b &", config)
+    Then the result is Ok("a-and-amp-b-and")
+    When I call glugify.slugify_with("caf&#233; &#38; x &#x1F600; y", config)
+    Then the result is Ok("cafe-and-x-y")
+    When I call glugify.slugify_with("a&nbsp;b&hellip;c &ldquo;q&rdquo; &reg; &copy; &euro;", config)
+    Then the result is Ok("a-b-c-q-r-c-euro")
+
+  Scenario: invisible codepoints are dropped before validation
+    When I call glugify.slugify("a\u{200D}b c\u{FEFF}d")
+    Then the result is "ab-cd"
+    When I call glugify.try_slugify("\u{200D}")
+    Then the result is Ok("")
+    Given a config with transliterate False
+    When I call glugify.slugify_with("a\u{200D}b", config)
+    Then the result is Error(TransliterationFailed("a\u{200D}"))
+
+  Scenario: every transliteration table keeps its mappings
+    When I call glugify.slugify("Ψυχή θάλασσα Ξ")
+    Then the result is "psyxi-thalassa-ks"
+    When I call glugify.slugify("مرحبا ٣ ۶")
+    Then the result is "mrhba-3-6"
+    When I call glugify.slugify("שלום עולם")
+    Then the result is "shlvm-avlm"
+    When I call glugify.slugify("Ґанок їжак")
+    Then the result is "ganok-yizhak"
+    When I call glugify.slugify("«a» ‹b› ‚c‘ ′d″ a–b a—b")
+    Then the result is "a-b-c-d-a-b-a-b"
+    Given a config with locale Danish
+    When I call glugify.slugify_with("Ærø ß", config)
+    Then the result is Ok("aeroe-ss")
+    Given a config with locale German
+    When I call glugify.slugify_with("Straße ÖÄ", config)
+    Then the result is Ok("strasse-oeae")
+    And every grapheme listed in src/glugify/internal/char_maps.gleam still slugifies to the value listed there
+
+  Scenario: decamelize keeps digits attached and leaves lowercase text alone
+    Given a config with decamelize True
+    When I call glugify.slugify_with("version2Beta HTMLParser5", config)
+    Then the result is Ok("version2-beta-html-parser5")
+    When I call glugify.slugify_with("already lower", config)
+    Then the result is Ok("already-lower")
+
+  Scenario: stop words that consume everything give an empty slug
+    Given a config with stop_words ["the", "a"]
+    When I call glugify.slugify_with("the a", config)
+    Then the result is Ok("")
 
   # ---- glugify/slugger ----
 
@@ -225,6 +305,17 @@ Feature: Bring the Gleam package through the gate without changing behaviour
   Scenario: to_anchor_maintaining_case keeps case
     When I call anchor.to_anchor_maintaining_case("Hello, World!")
     Then the result is "Hello-World"
+    When I call anchor.to_anchor_maintaining_case("Ⓐ 🄰 ١٢ Ⅻ a_b ‿ ・ x—y ☃")
+    Then the result is "Ⓐ-🄰-١٢-Ⅻ-a_b-‿--xy-"
+
+  Scenario: to_anchor keeps letters, marks, digits, connector punctuation and circled letters on both targets
+    When I call anchor.to_anchor("Ⓐ 🄰 ١٢ Ⅻ a_b ‿ ・ x—y ☃")
+    Then the result is "ⓐ-🄰-١٢-ⅻ-a_b-‿--xy-"
+    When I call anchor.to_anchor("  a   b  ")
+    Then the result is "--a---b--"
+    When I call anchor.to_anchor("tab\there")
+    Then the result is "tabhere"
+    And the same results come back from "gleam test --target javascript"
 
   Scenario: anchorer numbers duplicate headings
     Given a fresh anchorer
@@ -262,7 +353,8 @@ Feature: Bring the Gleam package through the gate without changing behaviour
   Scenario: the full gate passes
     When I run "marestail gate --tier full"
     Then it prints GATE PASSED
-    And "gleam test" reports 250 passed, no failures
+    And "gleam test" and "gleam test --target javascript" each report at least 250 passed, no failures
+    And the Erlang cover data behind the gate lists 0 uncovered lines under src/
     And "gleam format --check" and "gleam build --warnings-as-errors" exit 0
     And no line in any .gleam file under src/ starts with "//"
     And every exported function, type and variant named in this feature still exists with the same signature
