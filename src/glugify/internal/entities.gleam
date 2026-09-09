@@ -2,10 +2,32 @@ import gleam/int
 import gleam/list
 import gleam/string
 
-/// Decodes HTML entities in text: named entities with slug-relevant
-/// meanings (`&amp;`, `&nbsp;`, `&mdash;`, ...), decimal numeric
-/// references (`&#38;`) and hexadecimal references (`&#x26;`).
-/// Sequences that are not valid entities are left untouched.
+const longest_entity_name = 10
+
+const named_entities: List(#(String, String)) = [
+  #("amp", "&"),
+  #("lt", "<"),
+  #("gt", ">"),
+  #("quot", "\""),
+  #("apos", "'"),
+  #("nbsp", "\u{00A0}"),
+  #("ndash", "–"),
+  #("mdash", "—"),
+  #("hellip", "…"),
+  #("lsquo", "‘"),
+  #("rsquo", "’"),
+  #("ldquo", "“"),
+  #("rdquo", "”"),
+  #("copy", "©"),
+  #("reg", "®"),
+  #("trade", "™"),
+  #("deg", "°"),
+  #("euro", "€"),
+  #("pound", "£"),
+  #("yen", "¥"),
+  #("cent", "¢"),
+]
+
 pub fn decode(text: String) -> String {
   text
   |> string.to_graphemes
@@ -19,80 +41,96 @@ fn decode_graphemes(
 ) -> List(String) {
   case graphemes {
     [] -> list.reverse(acc)
-    ["&", ..rest] ->
-      case take_entity(rest, [], 0) {
-        Ok(#(name, remaining)) ->
-          case decode_entity(name) {
-            Ok(replacement) -> decode_graphemes(remaining, [replacement, ..acc])
-            Error(Nil) -> decode_graphemes(rest, ["&", ..acc])
-          }
-        Error(Nil) -> decode_graphemes(rest, ["&", ..acc])
-      }
+    ["&", ..rest] -> {
+      let #(remaining, next) = decode_after_ampersand(rest, acc)
+      decode_graphemes(remaining, next)
+    }
     [grapheme, ..rest] -> decode_graphemes(rest, [grapheme, ..acc])
   }
 }
 
-/// Collects the entity name between "&" and ";", up to a sane length.
+fn decode_after_ampersand(
+  rest: List(String),
+  acc: List(String),
+) -> #(List(String), List(String)) {
+  case take_entity(rest, [], 0) {
+    Ok(#(name, remaining)) -> replace_entity(name, remaining, rest, acc)
+    Error(Nil) -> #(rest, ["&", ..acc])
+  }
+}
+
+fn replace_entity(
+  name: String,
+  remaining: List(String),
+  rest: List(String),
+  acc: List(String),
+) -> #(List(String), List(String)) {
+  case decode_entity(name) {
+    Ok(replacement) -> #(remaining, [replacement, ..acc])
+    Error(Nil) -> #(rest, ["&", ..acc])
+  }
+}
+
 fn take_entity(
   graphemes: List(String),
   acc: List(String),
   length: Int,
 ) -> Result(#(String, List(String)), Nil) {
   case graphemes {
-    [";", ..rest] ->
-      case acc {
-        [] -> Error(Nil)
-        _ -> Ok(#(string.join(list.reverse(acc), ""), rest))
-      }
-    [grapheme, ..rest] ->
-      case length > 10 {
-        True -> Error(Nil)
-        False -> take_entity(rest, [grapheme, ..acc], length + 1)
-      }
+    [";", ..rest] -> finish_entity(acc, rest)
+    [grapheme, ..rest] -> extend_entity(grapheme, rest, acc, length)
     [] -> Error(Nil)
   }
 }
 
+fn finish_entity(
+  acc: List(String),
+  rest: List(String),
+) -> Result(#(String, List(String)), Nil) {
+  case acc {
+    [] -> Error(Nil)
+    _ -> Ok(#(string.join(list.reverse(acc), ""), rest))
+  }
+}
+
+fn extend_entity(
+  grapheme: String,
+  rest: List(String),
+  acc: List(String),
+  length: Int,
+) -> Result(#(String, List(String)), Nil) {
+  case length > longest_entity_name {
+    True -> Error(Nil)
+    False -> take_entity(rest, [grapheme, ..acc], length + 1)
+  }
+}
+
 fn decode_entity(name: String) -> Result(String, Nil) {
-  case name {
-    "amp" -> Ok("&")
-    "lt" -> Ok("<")
-    "gt" -> Ok(">")
-    "quot" -> Ok("\"")
-    "apos" -> Ok("'")
-    "nbsp" -> Ok("\u{00A0}")
-    "ndash" -> Ok("–")
-    "mdash" -> Ok("—")
-    "hellip" -> Ok("…")
-    "lsquo" -> Ok("‘")
-    "rsquo" -> Ok("’")
-    "ldquo" -> Ok("“")
-    "rdquo" -> Ok("”")
-    "copy" -> Ok("©")
-    "reg" -> Ok("®")
-    "trade" -> Ok("™")
-    "deg" -> Ok("°")
-    "euro" -> Ok("€")
-    "pound" -> Ok("£")
-    "yen" -> Ok("¥")
-    "cent" -> Ok("¢")
-    _ -> decode_numeric_entity(name)
+  case list.key_find(named_entities, name) {
+    Ok(replacement) -> Ok(replacement)
+    Error(Nil) -> decode_numeric_entity(name)
   }
 }
 
 fn decode_numeric_entity(name: String) -> Result(String, Nil) {
   case name {
-    "#x" <> hex | "#X" <> hex ->
-      case int.base_parse(hex, 16) {
-        Ok(code) -> codepoint_to_string(code)
-        Error(Nil) -> Error(Nil)
-      }
-    "#" <> decimal ->
-      case int.parse(decimal) {
-        Ok(code) -> codepoint_to_string(code)
-        Error(Nil) -> Error(Nil)
-      }
+    "#x" <> hex | "#X" <> hex -> decode_hexadecimal(hex)
+    "#" <> decimal -> decode_decimal(decimal)
     _ -> Error(Nil)
+  }
+}
+
+fn decode_hexadecimal(hex: String) -> Result(String, Nil) {
+  case int.base_parse(hex, 16) {
+    Ok(code) -> codepoint_to_string(code)
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn decode_decimal(decimal: String) -> Result(String, Nil) {
+  case int.parse(decimal) {
+    Ok(code) -> codepoint_to_string(code)
+    Error(Nil) -> Error(Nil)
   }
 }
 
