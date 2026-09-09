@@ -160,6 +160,9 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Given a config with ignore ["Ü"]
     When I call glugify.slugify_with("Ü ber", config)
     Then the result is Ok("ü-ber")
+    Given a config with ignore ["👍🏽"]
+    When I call glugify.slugify_with("a👍🏽b", config)
+    Then the result is Ok("a👍🏽b")
 
   Scenario: leading underscore is kept only when asked
     Given a config with preserve_leading_underscore True
@@ -222,12 +225,40 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Then the result is Ok("cafe-and-x-y")
     When I call glugify.slugify_with("a&nbsp;b&hellip;c &ldquo;q&rdquo; &reg; &copy; &euro;", config)
     Then the result is Ok("a-b-c-q-r-c-euro")
+    When I call glugify.slugify_with("&lt;b&gt; &quot;q&quot; &apos;s&apos;", config)
+    Then the result is Ok("b-q-s")
+    When I call glugify.slugify_with("x &deg; &trade; &pound; &yen; &cent; &lsquo;a&rsquo; &mdash; y", config)
+    Then the result is Ok("x-degrees-tm-pound-yen-cent-a-y")
+    When I call glugify.slugify_with("a &abcdefghijkl; b", config)
+    Then the result is Ok("a-and-abcdefghijkl-b")
+    When I call glugify.slugify_with("a &; b", config)
+    Then the result is Ok("a-and-b")
+    When I call glugify.slugify_with("a &#X26; b", config)
+    Then the result is Ok("a-and-b")
+    When I call glugify.slugify_with("a &#-5; b", config)
+    Then the result is Ok("a-and-5-b")
+    When I call glugify.slugify_with("5 &#0; 6", config)
+    Then the result is Ok("5-6")
 
   Scenario: invisible codepoints are dropped before validation
     When I call glugify.slugify("a\u{200D}b c\u{FEFF}d")
     Then the result is "ab-cd"
     When I call glugify.try_slugify("\u{200D}")
     Then the result is Ok("")
+    When I call glugify.slugify("שָׁלוֹם")
+    Then the result is "shlvm"
+    When I call glugify.slugify("مَرْحَبًا")
+    Then the result is "mrhba"
+    When I call glugify.slugify("e\u{0301}cole")
+    Then the result is "ecole"
+    When I call glugify.slugify("☃\u{FE0F} x")
+    Then the result is "x"
+    When I call glugify.slugify("x\u{00A0}y\u{3000}z")
+    Then the result is "x-y-z"
+    When I call glugify.slugify("ａｂｃ")
+    Then the result is ""
+    When I call glugify.slugify("test\tit\nnow\r!")
+    Then the result is "test-it-now"
     Given a config with transliterate False
     When I call glugify.slugify_with("a\u{200D}b", config)
     Then the result is Error(TransliterationFailed("a\u{200D}"))
@@ -249,7 +280,17 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Given a config with locale German
     When I call glugify.slugify_with("Straße ÖÄ", config)
     Then the result is Ok("strasse-oeae")
-    And every grapheme listed in src/glugify/internal/char_maps.gleam still slugifies to the value listed there
+    Given a config with locale Norwegian
+    When I call glugify.slugify_with("Ærø", config)
+    Then the result is Ok("aeroe")
+    Given a config with locale Swedish
+    When I call glugify.slugify_with("Ærø åäö", config)
+    Then the result is Ok("aero-aao")
+    Given a config with locale Turkish
+    When I call glugify.slugify_with("Işık ğüş", config)
+    Then the result is Ok("isik-gus")
+    And for every data row "<grapheme>\t<ascii>" in dev/char_data/*.tsv, unicode.transliterate_text_with(<grapheme>, <locale>, []) is Ok(<ascii>)
+    And in those files a grapheme written U+XXXX means that single codepoint, lines starting with "#" are comments, and <locale> is German for locale_german.tsv, Danish for locale_danish_norwegian.tsv and Default for the other seven files (497 rows in total)
 
   Scenario: decamelize keeps digits attached and leaves lowercase text alone
     Given a config with decamelize True
@@ -257,6 +298,30 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Then the result is Ok("version2-beta-html-parser5")
     When I call glugify.slugify_with("already lower", config)
     Then the result is Ok("already-lower")
+    When I call glugify.slugify_with("ABc a1B ÉcoleDuMonde", config)
+    Then the result is Ok("a-bc-a1-b-ecole-du-monde")
+    When I call glugify.slugify_with("x👍🏽Y", config)
+    Then the result is Ok("xy")
+
+  Scenario: multi-character and empty separators
+    Given a config with separator "--"
+    When I call glugify.slugify_with("a  b--c", config)
+    Then the result is Ok("a--b--c")
+    Given a config with separator ""
+    When I call glugify.slugify_with("!a b!", config)
+    Then the result is Ok("ab")
+    Given a config with separator "" and max_length 7, with or without word_boundary
+    When I call glugify.slugify_with("hello world", config)
+    Then the result is Ok("hellowo")
+    Given a config with max_length 6 and word_boundary True
+    When I call glugify.slugify_with("ab-cd-ef", config)
+    Then the result is Ok("ab-cd")
+    Given a config with max_length 3
+    When I call glugify.slugify_with("ab-cd-ef", config)
+    Then the result is Ok("ab")
+    Given a config with separator "_" and stop_words ["the"]
+    When I call glugify.slugify_with("The A Team", config)
+    Then the result is Ok("a_team")
 
   Scenario: stop words that consume everything give an empty slug
     Given a config with stop_words ["the", "a"]
@@ -331,9 +396,17 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Then the result is Ok("Resume ")
     When I call unicode.transliterate_text_with("Über München", German, [])
     Then the result is Ok("Ueber Muenchen")
+    When I call unicode.transliterate_text("e\u{0301}")
+    Then the result is Ok("e")
 
   Scenario: unicode.validate_ascii_only and validate_ascii_or_unicode
+    When I call unicode.validate_ascii_only("hello world")
+    Then the result is Ok("hello world")
     When I call unicode.validate_ascii_only("café")
+    Then the result is Error(TransliterationFailed("é"))
+    When I call unicode.validate_ascii_only("e\u{0301}")
+    Then the result is Error(TransliterationFailed("e\u{0301}"))
+    When I call unicode.validate_ascii_or_unicode("café", False, [])
     Then the result is Error(TransliterationFailed("é"))
     When I call unicode.validate_ascii_or_unicode("café", True, [])
     Then the result is Ok("café")
@@ -355,6 +428,7 @@ Feature: Bring the Gleam package through the gate without changing behaviour
     Then it prints GATE PASSED
     And "gleam test" and "gleam test --target javascript" each report at least 250 passed, no failures
     And the Erlang cover data behind the gate lists 0 uncovered lines under src/
+    And the gate's gl.crap line reports 0 functions above CRAP 4
     And "gleam format --check" and "gleam build --warnings-as-errors" exit 0
     And no line in any .gleam file under src/ starts with "//"
     And every exported function, type and variant named in this feature still exists with the same signature
