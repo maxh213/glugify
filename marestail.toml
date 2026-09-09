@@ -1,0 +1,21 @@
+[git]
+base = "origin/main"
+
+[gleam]
+root = "."
+crap_max = 4
+sources = ["src"]
+
+[sonar]
+project_key = "glugify"
+project_name = "glugify"
+
+[docs]
+files = ["README.md"]
+routes_file = "README.md"
+sources = ["src"]
+path_prefixes = ["src/", "test/", "docs/", "dev/", "tasks/"]
+ignore_env = []
+
+[comments]
+paths = ["src"]

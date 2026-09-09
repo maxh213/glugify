@@ -3,3 +3,14 @@
 /build
 erl_crash.dump
 prompt.md
+
+# marestail
+.marestail/
+mutants/
+.scannerwork/
+.venv/
+.coverage
+reports/mutation/
+.stryker-tmp/
+.idea/
+.vscode/
