@@ -24,10 +24,7 @@ pub fn transliterate_text_with(
 }
 
 pub fn validate_ascii_only(text: String) -> Result(String, SlugifyError) {
-  text
-  |> string.to_graphemes
-  |> validate_ascii_graphemes([])
-  |> result.map(fn(_) { text })
+  validate_ascii_or_unicode(text, False, [])
 }
 
 pub fn validate_ascii_or_unicode(

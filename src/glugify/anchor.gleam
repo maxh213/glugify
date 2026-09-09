@@ -16,9 +16,13 @@ pub fn to_anchor_maintaining_case(text: String) -> String {
 }
 
 fn clean_anchor(text: String, casing: Casing) -> String {
+  github_clean(cased(text, casing))
+}
+
+fn cased(text: String, casing: Casing) -> String {
   case casing {
-    Lowercased -> github_clean(string.lowercase(text))
-    Original -> github_clean(text)
+    Lowercased -> string.lowercase(text)
+    Original -> text
   }
 }
 

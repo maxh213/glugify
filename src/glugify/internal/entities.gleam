@@ -1,5 +1,6 @@
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/string
 
 const longest_entity_name = 10
@@ -121,17 +122,13 @@ fn decode_numeric_entity(name: String) -> Result(String, Nil) {
 }
 
 fn decode_hexadecimal(hex: String) -> Result(String, Nil) {
-  case int.base_parse(hex, 16) {
-    Ok(code) -> codepoint_to_string(code)
-    Error(Nil) -> Error(Nil)
-  }
+  int.base_parse(hex, 16)
+  |> result.try(codepoint_to_string)
 }
 
 fn decode_decimal(decimal: String) -> Result(String, Nil) {
-  case int.parse(decimal) {
-    Ok(code) -> codepoint_to_string(code)
-    Error(Nil) -> Error(Nil)
-  }
+  int.parse(decimal)
+  |> result.try(codepoint_to_string)
 }
 
 fn codepoint_to_string(code: Int) -> Result(String, Nil) {

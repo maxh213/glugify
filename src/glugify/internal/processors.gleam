@@ -114,17 +114,13 @@ fn matches_lowercased_entry(char: String, config: Config) -> Bool {
 }
 
 fn ends_with_separator(acc: List(String), separator: String) -> Bool {
-  ends_with_separator_helper(acc, list.reverse(string.to_graphemes(separator)))
+  matches_prefix(acc, list.reverse(string.to_graphemes(separator)))
 }
 
-fn ends_with_separator_helper(
-  acc: List(String),
-  separator_chars: List(String),
-) -> Bool {
-  case separator_chars, acc {
+fn matches_prefix(haystack: List(String), needle: List(String)) -> Bool {
+  case needle, haystack {
     [], _ -> True
-    [sep_char, ..rest_sep], [acc_char, ..rest_acc] if acc_char == sep_char ->
-      ends_with_separator_helper(rest_acc, rest_sep)
+    [n, ..ns], [h, ..hs] if h == n -> matches_prefix(hs, ns)
     _, _ -> False
   }
 }
@@ -170,25 +166,18 @@ pub fn collapse_separators(
   text: String,
   config: Config,
 ) -> Result(String, SlugifyError) {
-  text
-  |> string.to_graphemes
-  |> collapse_separators_graphemes(config.separator, [])
-  |> string.join("")
-  |> Ok
-}
-
-fn collapse_separators_graphemes(
-  graphemes: List(String),
-  separator: String,
-  acc: List(String),
-) -> List(String) {
-  case separator {
-    "" -> list.reverse(list.append(list.reverse(graphemes), acc))
-    _ -> collapse_separators_helper(graphemes, separator, acc)
+  case config.separator {
+    "" -> Ok(text)
+    separator ->
+      text
+      |> string.to_graphemes
+      |> collapse_repeated_separators(separator, [])
+      |> string.join("")
+      |> Ok
   }
 }
 
-fn collapse_separators_helper(
+fn collapse_repeated_separators(
   graphemes: List(String),
   separator: String,
   acc: List(String),
@@ -198,7 +187,7 @@ fn collapse_separators_helper(
     [char, ..rest] -> {
       let #(remaining, next) =
         collapse_step(graphemes, char, rest, separator, acc)
-      collapse_separators_helper(remaining, separator, next)
+      collapse_repeated_separators(remaining, separator, next)
     }
   }
 }
@@ -224,20 +213,7 @@ fn collapse_step(
 }
 
 fn starts_with_separator(graphemes: List(String), separator: String) -> Bool {
-  starts_with_separator_helper(graphemes, string.to_graphemes(separator))
-}
-
-fn starts_with_separator_helper(
-  graphemes: List(String),
-  separator_chars: List(String),
-) -> Bool {
-  case separator_chars, graphemes {
-    [], _ -> True
-    [sep_char, ..rest_sep], [grapheme, ..rest_graphemes]
-      if grapheme == sep_char
-    -> starts_with_separator_helper(rest_graphemes, rest_sep)
-    _, _ -> False
-  }
+  matches_prefix(graphemes, string.to_graphemes(separator))
 }
 
 fn drop_separator_prefix(
@@ -264,26 +240,25 @@ pub fn trim_separators(
 }
 
 fn trim_separator_start(text: String, separator: String) -> String {
-  case separator, string.starts_with(text, separator) {
-    "", _ -> text
-    _, True ->
-      trim_separator_start(
-        string.drop_start(text, string.length(separator)),
-        separator,
-      )
-    _, False -> text
+  let cleaned = drop_leading_separator(text, separator)
+  case cleaned == text {
+    True -> text
+    False -> trim_separator_start(cleaned, separator)
   }
 }
 
 fn trim_separator_end(text: String, separator: String) -> String {
-  case separator, string.ends_with(text, separator) {
-    "", _ -> text
-    _, True ->
-      trim_separator_end(
-        string.drop_end(text, string.length(separator)),
-        separator,
-      )
-    _, False -> text
+  let cleaned = drop_trailing_separator(text, separator)
+  case cleaned == text {
+    True -> text
+    False -> trim_separator_end(cleaned, separator)
+  }
+}
+
+fn drop_leading_separator(text: String, separator: String) -> String {
+  case separator != "" && string.starts_with(text, separator) {
+    True -> string.drop_start(text, string.length(separator))
+    False -> text
   }
 }
 
@@ -305,12 +280,10 @@ fn truncate_without_word_boundary(
   max_length: Int,
   separator: String,
 ) -> Result(String, SlugifyError) {
-  let truncated = string.slice(text, 0, max_length)
-  case separator, string.ends_with(truncated, separator) {
-    "", _ -> Ok(truncated)
-    _, True -> Ok(string.drop_end(truncated, string.length(separator)))
-    _, False -> Ok(truncated)
-  }
+  text
+  |> string.slice(0, max_length)
+  |> drop_trailing_separator(separator)
+  |> Ok
 }
 
 fn truncate_at_word_boundary(
@@ -319,10 +292,17 @@ fn truncate_at_word_boundary(
   separator: String,
 ) -> Result(String, SlugifyError) {
   let truncated = string.slice(text, 0, max_length)
-  case separator, string.ends_with(truncated, separator) {
-    "", _ -> Ok(truncated)
-    _, True -> Ok(string.drop_end(truncated, string.length(separator)))
-    _, False -> Ok(cut_at_last_separator(truncated, separator))
+  let without_trailing = drop_trailing_separator(truncated, separator)
+  case without_trailing == truncated {
+    False -> Ok(without_trailing)
+    True -> Ok(cut_at_last_separator(truncated, separator))
+  }
+}
+
+fn drop_trailing_separator(text: String, separator: String) -> String {
+  case separator != "" && string.ends_with(text, separator) {
+    True -> string.drop_end(text, string.length(separator))
+    False -> text
   }
 }
 

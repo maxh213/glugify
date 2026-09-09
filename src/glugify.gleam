@@ -33,10 +33,9 @@ pub fn slugify_with(
 }
 
 fn check_config(config: Config) -> Result(Nil, SlugifyError) {
-  case config.validate_config(config) {
-    Ok(_) -> Ok(Nil)
-    Error(message) -> Error(errors.ConfigurationError(message))
-  }
+  config.validate_config(config)
+  |> result.map_error(errors.ConfigurationError)
+  |> result.replace(Nil)
 }
 
 fn normalize(text: String, config: Config) -> Result(String, SlugifyError) {
