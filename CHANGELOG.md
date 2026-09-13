@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Updated locked dependencies to their latest compatible versions: `gleam_stdlib` 1.0.3 -> 1.0.5, `qcheck` 1.0.4 -> 1.0.5 (pulling in `prng` 6.0.0 and `exception` 2.1.1). No published version constraints for consumers changed: `gleam_stdlib >= 0.44.0` was re-verified (the library builds and its non-property tests pass at exactly 0.44.0 on both targets)
+- Corrected the Gleam compiler constraint in `gleam.toml` from `>= 1.0.0` to `>= 1.3.0`: the code uses language features introduced in Gleam 1.3.0, so `gleam publish` rejected the old range
 - Raised the `gleeunit` dev-dependency floor to 1.0.1: gleeunit 1.0.0's JavaScript assertions import an `inspect` export that current Gleam compilers no longer generate, so the JS test run crashed at load time
 
 ### Technical Notes
