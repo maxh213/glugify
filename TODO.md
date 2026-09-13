@@ -46,6 +46,11 @@ This TODO list provides a comprehensive roadmap for implementing the glugify slu
 - [x] Code-generate transliteration tables from dev/char_data/*.tsv (groundwork for CJK)
 - [x] CI: Gleam version matrix (1.14.0, 1.17.0) + latest-deps job
 
+## v3.1.1
+- [x] Update dependencies to latest (gleam_stdlib 1.0.5, qcheck 1.0.5)
+- [x] CI: Gleam matrix 1.14.0 + 1.18.1, bump GitHub Actions to latest majors
+- [x] Raise gleeunit dev-dependency floor to 1.0.1 (1.0.0 breaks JS tests on current Gleam)
+
 ## Roadmap candidates (from market research, June 2026)
 - [ ] CJK transliteration tables (Chinese -> pinyin), possibly code-generated like the deunicode/unidecode tables
 - [ ] Consider making Config opaque (with field accessors) so future options stop being major version bumps

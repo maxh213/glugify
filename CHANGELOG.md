@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.1] - 2026-09-13
+
+### Changed
+- Updated locked dependencies to their latest compatible versions: `gleam_stdlib` 1.0.3 -> 1.0.5, `qcheck` 1.0.4 -> 1.0.5 (pulling in `prng` 6.0.0 and `exception` 2.1.1). No published version constraints for consumers changed: `gleam_stdlib >= 0.44.0` was re-verified (the library builds and its non-property tests pass at exactly 0.44.0 on both targets)
+- Raised the `gleeunit` dev-dependency floor to 1.0.1: gleeunit 1.0.0's JavaScript assertions import an `inspect` export that current Gleam compilers no longer generate, so the JS test run crashed at load time
+
+### Technical Notes
+- CI now tests Gleam 1.14.0 (oldest verified) and 1.18.1 (latest); GitHub Actions bumped to `actions/checkout@v7`, `actions/setup-node@v7`, `actions/configure-pages@v6` and `actions/upload-pages-artifact@v5`
+- The full suite was verified on OTP 27.1.2, 28 and 29 (Erlang target) and Node 22 (JavaScript target) with both matrix Gleam versions
+
 ## [3.1.0] - 2026-06-11
 
 ### Added

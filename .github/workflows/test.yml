@@ -14,15 +14,15 @@ jobs:
       fail-fast: false
       matrix:
         # Oldest verified Gleam version and the current one.
-        gleam-version: ["1.14.0", "1.17.0"]
+        gleam-version: ["1.14.0", "1.18.1"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "27.1.2"
           gleam-version: ${{ matrix.gleam-version }}
           rebar3-version: "3"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: gleam deps download
@@ -31,20 +31,20 @@ jobs:
       # The formatter's style evolves between Gleam versions, so only the
       # newest matrix entry checks formatting.
       - run: gleam format --check src test
-        if: matrix.gleam-version == '1.17.0'
+        if: matrix.gleam-version == '1.18.1'
 
   # Tests against the newest allowed versions of every dependency so the
   # published version constraints stay honest as the ecosystem moves.
   latest-deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "27.1.2"
-          gleam-version: "1.17.0"
+          gleam-version: "1.18.1"
           rebar3-version: "3"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: gleam deps update

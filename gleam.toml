@@ -1,5 +1,5 @@
 name = "glugify"
-version = "3.1.0"
+version = "3.1.1"
 gleam = ">= 1.0.0"
 description = "A robust, type-safe slugification library for Gleam that converts text into URL-friendly slugs"
 licences = ["Apache-2.0"]
@@ -17,6 +17,6 @@ links = [
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
 
 [dev-dependencies]
-gleeunit = ">= 1.0.0 and < 2.0.0"
+gleeunit = ">= 1.0.1 and < 2.0.0"
 qcheck = ">= 1.0.0 and < 2.0.0"
 gleamy_bench = ">= 0.4.0 and < 1.0.0"
