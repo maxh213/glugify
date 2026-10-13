@@ -13,10 +13,7 @@ pub fn decode(text: String) -> String {
   |> string.join("")
 }
 
-fn decode_graphemes(
-  graphemes: List(String),
-  acc: List(String),
-) -> List(String) {
+fn decode_graphemes(graphemes: List(String), acc: List(String)) -> List(String) {
   case graphemes {
     [] -> list.reverse(acc)
     ["&", ..rest] ->

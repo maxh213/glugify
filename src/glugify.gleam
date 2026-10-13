@@ -151,11 +151,7 @@ pub fn slugify_with(
   Ok(apply_preserve_options(truncated, text, config))
 }
 
-fn apply_preserve_options(
-  slug: String,
-  input: String,
-  config: Config,
-) -> String {
+fn apply_preserve_options(slug: String, input: String, config: Config) -> String {
   let slug = case
     config.preserve_leading_underscore
     && string.starts_with(input, "_")
